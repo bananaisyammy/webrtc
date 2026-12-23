@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>ホスト画面（32人受信テスト）</title>
+  <script src="https://unpkg.com"></script>
+  <style>
+    body { font-family: sans-serif; margin: 20px; background: #1e1e1e; color: #fff; }
+    canvas { background: #2d2d2d; border: 2px solid #555; display: block; margin-top: 10px; }
+    #status { font-size: 1.2em; color: #4caf50; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h2>ホストPC（受信＆描画）</h2>
+  <div id="status">サーバー接続中...</div>
+  <div>接続人数: <span id="count">0</span> / 32人</div>
+  <canvas id="gameCanvas" width="800" height="500"></canvas>
+
+  <script>
+    // 固定の部屋ID（テスト用）
+    const ROOM_ID = 'school-webrtc-test-room-001';
+    const players = {}; // 接続したプレイヤーの状態を保存
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // PeerJS初期化（公式の無料マッチングサーバーを使用）
+    const peer = new Peer(ROOM_ID);
+
+    peer.on('open', (id) => {
+      document.getElementById('status').innerText = `待機中（部屋ID: ${id}）`;
+    });
+
+    // クライアントからの接続を受け入れる
+    peer.on('connection', (conn) => {
+      conn.on('open', () => {
+        // 新しいプレイヤーをランダムな位置・色で登録
+        players[conn.peer] = {
+          x: Math.random() * 750 + 25,
+          y: Math.random() * 450 + 25,
+          color: `hsl(${Math.random() * 360}, 80%, 60%)`
+        };
+        updateCount();
+      });
+
+      // クライアントから操作データ（WebRTC DataChannel）を受信
+      conn.on('data', (data) => {
+        const p = players[conn.peer];
+        if (!p) return;
+        const speed = 5;
+        if (data.up) p.y -= speed;
+        if (data.down) p.y += speed;
+        if (data.left) p.x -= speed;
+        if (data.right) p.x += speed;
+      });
+
+      // 切断時の処理
+      conn.on('close', () => {
+        delete players[conn.peer];
+        updateCount();
+      });
+    });
+
+    peer.on('error', (err) => {
+      document.getElementById('status').innerText = `エラー: ${err.type}`;
+      document.getElementById('status').style.color = '#ff5252';
+    });
+
+    function updateCount() {
+      document.getElementById('count').innerText = Object.keys(players).length;
+    }
+
+    // 60FPSで全プレイヤーを描画
+    function loop() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const id in players) {
+        const p = players[id];
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - 10, p.y - 10, 20, 20);
+      }
+      requestAnimationFrame(loop);
+    }
+    loop();
+  </script>
+</body>
+</html>
