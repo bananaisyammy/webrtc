@@ -1,85 +1,496 @@
+
 <!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <title>ホスト画面（32人受信テスト）</title>
-  <script src="https://unpkg.com"></script>
+  <title>32人協力アクション（ホスト画面）</title>
+  <script src="p5.min.js"></script>
+  <script src="peerjs.min.js"></script>
   <style>
-    body { font-family: sans-serif; margin: 20px; background: #1e1e1e; color: #fff; }
-    canvas { background: #2d2d2d; border: 2px solid #555; display: block; margin-top: 10px; }
-    #status { font-size: 1.2em; color: #4caf50; font-weight: bold; }
+    body, html { margin: 0; padding: 0; overflow: hidden; background: #000; color: #fff; font-family: sans-serif; }
+    #hud {
+      position: absolute; top: 10px; left: 10px; right: 10px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none; z-index: 10;
+    }
+    .panel {
+      background: rgba(0, 0, 0, 0.8);
+      border: 1px solid #555;
+      padding: 12px 16px;
+      border-radius: 8px;
+      pointer-events: auto;
+    }
+    .meter-row, .slider-row { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-size: 13px; }
+    .bar-bg { width: 130px; height: 12px; background: #333; border-radius: 6px; overflow: hidden; }
+    .bar-fill { height: 100%; background: #4caf50; width: 0%; transition: width 0.05s; }
+    #sneak-badge { padding: 2px 6px; border-radius: 4px; background: #444; font-weight: bold; font-size: 11px; }
+    #sneak-badge.active { background: #ff9800; color: #000; }
+    input[type="range"] { width: 110px; cursor: pointer; }
+    .val-label { width: 45px; text-align: right; font-family: monospace; font-weight: bold; color: #4caf50; }
+    .toggle-btn { background: #333; color: #fff; border: 1px solid #666; border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 12px; }
+    .toggle-btn:hover { background: #444; }
   </style>
 </head>
 <body>
-  <h2>ホストPC（受信＆描画）</h2>
-  <div id="status">サーバー接続中...</div>
-  <div>接続人数: <span id="count">0</span> / 32人</div>
-  <canvas id="gameCanvas" width="800" height="500"></canvas>
+  <div id="hud">
+    <div class="panel">
+      <div id="status" style="color:#ffeb3b; font-weight:bold;">サーバー接続中...</div>
+      <div style="font-size: 1.1em; margin-top: 4px;">参加人数: <span id="total-players">0</span>人</div>
+      <div id="time-display" style="font-size: 1.1em; margin-top: 4px; color: #ffeb3b;">経過時間: 0.0秒</div>
+    </div>
 
-  <script>
-    // 固定の部屋ID（テスト用）
-    const ROOM_ID = 'school-webrtc-test-room-001';
-    const players = {}; // 接続したプレイヤーの状態を保存
-    const canvas = document.getElementById('gameCanvas');
-    const ctx = canvas.getContext('2d');
+    <div class="panel">
+      <div style="font-weight:bold; margin-bottom:4px; text-align:center; font-size:14px;">みんなの入力状況</div>
+      <div class="meter-row">
+        <span style="width:65px;">← 左移動:</span>
+        <div class="bar-bg"><div id="bar-left" class="bar-fill"></div></div>
+        <span id="txt-left" style="width:35px;">0人</span>
+      </div>
+      <div class="meter-row">
+        <span style="width:65px;">→ 右移動:</span>
+        <div class="bar-bg"><div id="bar-right" class="bar-fill"></div></div>
+        <span id="txt-right" style="width:35px;">0人</span>
+      </div>
+      <div class="meter-row">
+        <span style="width:65px;">↑ ジャンプ:</span>
+        <div class="bar-bg"><div id="bar-up" class="bar-fill" style="background:#2196f3;"></div></div>
+        <span id="txt-up" style="width:35px;">0人</span>
+      </div>
+      <div class="meter-row">
+        <span style="width:65px;">↓ スニーク:</span>
+        <div class="bar-bg"><div id="bar-down" class="bar-fill" style="background:#ff9800;"></div></div>
+        <span id="txt-down" style="width:35px;">0人</span>
+        <span id="sneak-badge">通常</span>
+      </div>
+    </div>
 
-    // PeerJS初期化（公式の無料マッチングサーバーを使用）
-    const peer = new Peer(ROOM_ID);
+    <div class="panel">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <span style="font-weight:bold; font-size:14px;">⚙️ キー感度調整</span>
+        <button class="toggle-btn" onclick="toggleSliders()">隠す/表示</button>
+      </div>
+      <div id="slider-container">
+        <div class="slider-row">
+          <span style="width:85px;">← 左移動感度:</span>
+          <input type="range" id="sens-left" min="0.2" max="3.0" step="0.1" value="1.0">
+          <span id="val-left" class="val-label">1.0倍</span>
+        </div>
+        <div class="slider-row">
+          <span style="width:85px;">→ 右移動感度:</span>
+          <input type="range" id="sens-right" min="0.2" max="3.0" step="0.1" value="1.0">
+          <span id="val-right" class="val-label">1.0倍</span>
+        </div>
+        <div class="slider-row">
+          <span style="width:85px;">↑ ジャンプ感度:</span>
+          <input type="range" id="sens-up" min="0.2" max="2.5" step="0.1" value="1.0">
+          <span id="val-up" class="val-label">1.0倍</span>
+        </div>
+        <div class="slider-row">
+          <span style="width:85px;">↓ スニーク条件:</span>
+          <input type="range" id="sens-down" min="10" max="90" step="5" value="50">
+          <span id="val-down" class="val-label" style="color:#ff9800;">50%</span>
+        </div>
+        <div style="text-align:right; margin-top:6px;">
+          <button class="toggle-btn" onclick="resetSliders()">初期値に戻す</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
-    peer.on('open', (id) => {
-      document.getElementById('status').innerText = `待機中（部屋ID: ${id}）`;
+<script>
+const ROOM_ID = "school-coop-action-32p";
+const clientInputs = {};
+
+const sensitivity = {
+  left: 1.0,
+  right: 1.0,
+  up: 1.0,
+  downThreshold: 50
+};
+
+function setupSliders() {
+  const bind = (id, key, labelId, suffix) => {
+    const el = document.getElementById(id);
+    const lbl = document.getElementById(labelId);
+    el.addEventListener("input", () => {
+      const v = parseFloat(el.value);
+      sensitivity[key] = v;
+      lbl.innerText = (key === "downThreshold" ? v : v.toFixed(1)) + suffix;
     });
+    el.addEventListener("keydown", (e) => e.preventDefault());
+  };
+  bind("sens-left", "left", "val-left", "倍");
+  bind("sens-right", "right", "val-right", "倍");
+  bind("sens-up", "up", "val-up", "倍");
+  bind("sens-down", "downThreshold", "val-down", "%");
+}
 
-    // クライアントからの接続を受け入れる
-    peer.on('connection', (conn) => {
-      conn.on('open', () => {
-        // 新しいプレイヤーをランダムな位置・色で登録
-        players[conn.peer] = {
-          x: Math.random() * 750 + 25,
-          y: Math.random() * 450 + 25,
-          color: `hsl(${Math.random() * 360}, 80%, 60%)`
-        };
-        updateCount();
-      });
+function resetSliders() {
+  document.getElementById("sens-left").value = 1.0;
+  document.getElementById("sens-right").value = 1.0;
+  document.getElementById("sens-up").value = 1.0;
+  document.getElementById("sens-down").value = 50;
+  sensitivity.left = 1.0;
+  sensitivity.right = 1.0;
+  sensitivity.up = 1.0;
+  sensitivity.downThreshold = 50;
+  document.getElementById("val-left").innerText = "1.0倍";
+  document.getElementById("val-right").innerText = "1.0倍";
+  document.getElementById("val-up").innerText = "1.0倍";
+  document.getElementById("val-down").innerText = "50%";
+}
 
-      // クライアントから操作データ（WebRTC DataChannel）を受信
-      conn.on('data', (data) => {
-        const p = players[conn.peer];
-        if (!p) return;
-        const speed = 5;
-        if (data.up) p.y -= speed;
-        if (data.down) p.y += speed;
-        if (data.left) p.x -= speed;
-        if (data.right) p.x += speed;
-      });
+function toggleSliders() {
+  const c = document.getElementById("slider-container");
+  c.style.display = c.style.display === "none" ? "block" : "none";
+}
 
-      // 切断時の処理
-      conn.on('close', () => {
-        delete players[conn.peer];
-        updateCount();
-      });
+setupSliders();
+
+const statusEl = document.getElementById("status");
+if (typeof Peer === "undefined") {
+  statusEl.innerText = "❌ エラー: peerjs.min.js が読み込めません";
+  statusEl.style.color = "#ff5252";
+} else {
+  const peer = new Peer(ROOM_ID, { debug: 2 });
+
+  peer.on("open", (id) => {
+    statusEl.innerText = "✅ 接続待機中（ID: " + id + "）";
+    statusEl.style.color = "#4caf50";
+  });
+
+  peer.on("connection", (conn) => {
+    conn.on("open", () => {
+      clientInputs[conn.peer] = { left: false, right: false, up: false, down: false, esc: false };
     });
-
-    peer.on('error', (err) => {
-      document.getElementById('status').innerText = `エラー: ${err.type}`;
-      document.getElementById('status').style.color = '#ff5252';
+    conn.on("data", (data) => {
+      clientInputs[conn.peer] = data;
     });
+    conn.on("close", () => {
+      delete clientInputs[conn.peer];
+    });
+  });
 
-    function updateCount() {
-      document.getElementById('count').innerText = Object.keys(players).length;
-    }
+  peer.on("error", (err) => {
+    statusEl.innerText = "❌ 接続エラー: " + err.type + " (" + err.message + ")";
+    statusEl.style.color = "#ff5252";
+  });
 
-    // 60FPSで全プレイヤーを描画
-    function loop() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      for (const id in players) {
-        const p = players[id];
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x - 10, p.y - 10, 20, 20);
-      }
-      requestAnimationFrame(loop);
-    }
-    loop();
-  </script>
+  peer.on("disconnected", () => {
+    statusEl.innerText = "⚠️ サーバーから切断されました（再接続中...）";
+    statusEl.style.color = "#ff9800";
+    peer.reconnect();
+  });
+}
+
+let canvasX = 1366;
+let canvasY = 768;
+let canvasX2 = 372;
+let canvasY2 = 0;
+let circleX = -200;
+let circleY = 600;
+let circles = 40;
+let circleRadius = 20;
+
+let rects = [
+  { x: -680, y: 700, rectWidth: 800, rectHeight: 100 },
+  { x: 610, y: 700, rectWidth: 800, rectHeight: 100 },
+  { x: -400, y: 200, rectWidth: 100, rectHeight: 800 },
+  { x: 350, y: 500, rectWidth: 100, rectHeight: 800 },
+  { x: 600, y: 200, rectWidth: 100, rectHeight: 800 },
+  { x: 950, y: -350, rectWidth: 100, rectHeight: 800 },
+  { x: 1320, y: 100, rectWidth: 100, rectHeight: 800 },
+  { x: 1600, y: 100, rectWidth: 50, rectHeight: 50 },
+  { x: 1880, y: 100, rectWidth: 50, rectHeight: 50 },
+  { x: 2250, y: 100, rectWidth: 100, rectHeight: 800 },
+  { x: 4200, y: 100, rectWidth: 100, rectHeight: 800 }
+];
+
+let rectX = 2700;
+let rectY = 100;
+let rectWidth = 200;
+let rectHeight2 = 100;
+
+let x1 = 1000, y1 = 620, x2 = 950, y2 = 700, x3 = 1050, y3 = 700;
+
+let yVelocity = 0;
+let gravity = 1;
+let jump = false;
+let jump2 = false;
+let jump3 = false;
+let jump4 = false;
+let isCollided = false;
+
+let lineX = 1370, lineY = 50, lineX2 = 1370, lineY2 = 100;
+let save = 348, save2 = 372, save3 = -13, saveX = -200, saveY = 500;
+
+let timeSet = false, timeSet2 = false, timeSet3 = false;
+let time = 0, time2 = 0;
+
+function setup() {
+  createCanvas(windowWidth, windowHeight);
+}
+
+function windowResized() {
+  resizeCanvas(windowWidth, windowHeight);
+}
+
+function draw() {
+  const ids = Object.keys(clientInputs);
+  const total = ids.length;
+  let leftCount = 0, rightCount = 0, upCount = 0, downCount = 0, escCount = 0;
+
+  for (let id of ids) {
+    const k = clientInputs[id];
+    if (k.left) leftCount++;
+    if (k.right) rightCount++;
+    if (k.up) upCount++;
+    if (k.down) downCount++;
+    if (k.esc) escCount++;
+  }
+
+  const leftRatio = total > 0 ? leftCount / total : 0;
+  const rightRatio = total > 0 ? rightCount / total : 0;
+  const upRatio = total > 0 ? upCount / total : 0;
+  const downPercent = total > 0 ? (downCount / total) * 100 : 0;
+
+  const isSneaking = total > 0 && (downPercent >= sensitivity.downThreshold);
+
+  updateHUD(total, leftCount, rightCount, upCount, downCount, leftRatio, rightRatio, upRatio, downPercent, isSneaking);
+
+  push();
+  translate(canvasX2, canvasY2);
+  background("#000000");
+
+  stroke("#ffffff");
+  strokeWeight(2);
+  fill(isSneaking ? "#ff9800" : "#ffff00");
+  circle(circleX, circleY, circles);
+
+  fill("#00ff00");
+  for (let c of rects) {
+    rect(c.x, c.y, c.rectWidth, c.rectHeight);
+  }
+  rect(rectX, rectY, rectWidth, 50);
+
+  stroke("#ffffff");
+  fill("#ffffff");
+  strokeWeight(4);
+  line(lineX, lineY, lineX2, lineY2);
+
+  fill("#cccccc");
+  stroke("#ff0000");
+  triangle(x1, y1, x2, y2, x3, y3);
+
+  let baseSpeed = jump ? 8 : 15;
+  let actualLeftSpeed = baseSpeed * leftRatio * sensitivity.left;
+  let actualRightSpeed = baseSpeed * rightRatio * sensitivity.right;
+
+  if (!jump4 && leftCount > 0) {
+circleX -= actualLeftSpeed;
+if (!timeSet3) timeSet = true;
+}
+if (!jump3 && rightCount > 0) {
+circleX += actualRightSpeed;
+if (!timeSet3) timeSet = true;
+}
+if (isSneaking) {
+circles = 28;
+circleRadius = 14;
+} else {
+circles = 40;
+circleRadius = 20;
+}
+let sneakJumpMult = isSneaking ? 1.25 : 1.0;
+let dynamicJumpForce = (-8 - (16 * upRatio)) * sensitivity.up;
+if (upCount > 0) {
+if (!jump && yVelocity >= 0) {
+jump = true;
+if (!jump2) {
+yVelocity = dynamicJumpForce * sneakJumpMult;
+} else {
+yVelocity = dynamicJumpForce;
+}
+}
+}
+if (circleY >= canvasY - circleRadius) {
+jump = false;
+jump2 = false;
+circleX = saveX;
+circleY = saveY;
+canvasX2 = save;
+canvasY2 = save3;
+setTimeout(() => { canvasX2 = save2; }, 100);
+if (!jump && yVelocity >= 0) yVelocity = 0;
+}
+if (circleY < canvasY - circleRadius) {
+jump = true;
+}
+circleY += yVelocity;
+if (yVelocity <= 22) {
+yVelocity += gravity;
+}
+if (circleX >= lineX - circleRadius && circleX <= lineX + circleRadius) {
+if (circleY >= lineY - circleRadius && circleY <= lineY2 + circleRadius) {
+if (lineX >= 1370 && lineX <= 4000 && circleX <= 1400) {
+save = -612; save2 = -636; save3 = 268;
+saveX = lineX; saveY = lineY;
+lineX = 4250; lineX2 = lineX; lineY = 50; lineY2 = 100;
+}
+if (lineX >= 4250 && circleX >= 1500 && circleX <= 4300) {
+save = -3444; save2 = -3468; save3 = 268;
+saveX = lineX; saveY = lineY;
+lineX = 2000; lineX2 = lineX; lineY = 2000; lineY2 = 2050;
+timeSet = false;
+timeSet3 = true;
+alert("🎉 32人協力ゴール達成！ タイム: " + time2 + "." + time + "秒");
+}
+}
+}
+for (let c of rects) {
+if (circleY >= c.y - circleRadius - 5 && circleY <= c.y + 20) {
+if (circleX >= c.x - circleRadius && circleX <= c.x + c.rectWidth + circleRadius) {
+gravity = 0;
+circleY = c.y - circleRadius;
+} else { gravity = 1; }
+} else { gravity = 1; }
+if (circleY === c.y - circleRadius) {
+if (circleX >= c.x - circleRadius && circleX <= c.x + c.rectWidth + circleRadius) {
+jump = false;
+if (!jump && yVelocity >= 0) yVelocity = 0;
+}
+}
+let headMargin = isSneaking ? 14 : 10;
+if (circleY <= c.y + c.rectHeight + circleRadius + headMargin && circleY >= c.y + c.rectHeight) {
+if (circleX >= c.x - circleRadius && circleX <= c.x + c.rectWidth + circleRadius) {
+yVelocity = 5;
+}
+}
+if (circleX >= c.x - circleRadius - 6 && circleX <= c.x + c.rectWidth / 2 - 1) {
+if (circleY >= c.y && circleY <= c.y + c.rectHeight + circleRadius - 8) {
+circleX = c.x - circleRadius;
+if (c.rectHeight >= 60 && jump && leftCount > 0 && upCount > 0) {
+jump = false; jump2 = true; jump3 = true;
+circleX -= 15;
+yVelocity = dynamicJumpForce;
+setTimeout(() => { jump2 = false; jump3 = false; }, 400);
+}
+}
+}
+if (circleX <= c.x + c.rectWidth + circleRadius + 6 && circleX >= c.x + c.rectWidth / 2 + 1) {
+if (circleY >= c.y && circleY <= c.y + c.rectHeight + circleRadius - 8) {
+circleX = c.x + c.rectWidth + circleRadius;
+if (c.rectHeight >= 60 && jump && rightCount > 0 && upCount > 0) {
+jump = false; jump2 = true; jump4 = true;
+circleX += 12;
+yVelocity = dynamicJumpForce;
+setTimeout(() => { jump2 = false; jump4 = false; }, 400);
+}
+}
+}
+}
+if (circleY >= rectY - circleRadius - 5 && circleY <= rectY + 20) {
+if (circleX >= rectX - circleRadius && circleX <= rectX + rectWidth + circleRadius) {
+gravity = 0;
+circleY = rectY - circleRadius;
+}
+}
+if (circleY === rectY - circleRadius) {
+if (circleX >= rectX - circleRadius && circleX <= rectX + rectWidth + circleRadius) {
+jump = false;
+if (!jump && yVelocity >= 0) yVelocity = 0;
+}
+}
+if (circleX >= rectX - circleRadius - 6 && circleX <= rectX + rectWidth / 2 - 1) {
+if (circleY >= rectY && circleY <= rectY + rectHeight2 + circleRadius - 8) circleX = rectX - circleRadius;
+}
+if (circleX <= rectX + rectWidth + circleRadius + 6 && circleX >= rectX + rectWidth / 2 + 1) {
+if (circleY >= rectY && circleY <= rectY + rectHeight2 + circleRadius - 8) circleX = rectX + rectWidth + circleRadius;
+}
+if (jump3) circleX -= 3;
+if (jump4) circleX += 3;
+if (circleX >= 1300 && circleX <= 2000) { rectX = 2700; rectY = 100; }
+if (circleX >= 2050 && circleX <= 4600 && rectX < 3700 && !isCollided) {
+isCollided = true;
+setTimeout(() => { rectX += 500; isCollided = false; }, 2000);
+}
+if (rectX === 3700) {
+setTimeout(() => { rectX = 2700; }, 2000);
+}
+if (canvasY2 <= height / 2 - circleY) canvasY2 += 12;
+if (canvasY2 >= height / 2 - circleY - circleRadius * 2 && canvasY2 >= 0) {
+canvasY2 -= 12 + yVelocity;
+}
+if (canvasX2 <= width / 2 - 100 - circleX && circleX >= 200) {
+canvasX2 += actualRightSpeed;
+}
+if (canvasX2 >= width / 2 + 100 - circleX) {
+canvasX2 -= actualLeftSpeed;
+}
+if (isCircleInTriangle(circleX, circleY, circleRadius, x1, y1, x2, y2, x3, y3)) {
+circleX = saveX; circleY = saveY;
+canvasX2 = save;
+setTimeout(() => { canvasX2 = save2; }, 100);
+}
+if (timeSet && !timeSet2) {
+timeSet2 = true;
+time += 1;
+setTimeout(() => { timeSet2 = false; }, 100);
+}
+if (time >= 10) { time -= 10; time2 += 1; }
+document.getElementById("time-display").innerText = "経過時間: " + time2 + "." + time + "秒";
+if (keyIsDown(ESCAPE) || (total > 0 && escCount >= total / 2)) {
+resetGame();
+}
+pop();
+}
+function updateHUD(total, l, r, u, d, lr, rr, ur, downPct, sneaking) {
+document.getElementById("total-players").innerText = total;
+document.getElementById("bar-left").style.width = (lr * 100) + "%";
+document.getElementById("txt-left").innerText = l + "人";
+document.getElementById("bar-right").style.width = (rr * 100) + "%";
+document.getElementById("txt-right").innerText = r + "人";
+document.getElementById("bar-up").style.width = (ur * 100) + "%";
+document.getElementById("txt-up").innerText = u + "人";
+document.getElementById("bar-down").style.width = downPct + "%";
+document.getElementById("txt-down").innerText = d + "人";
+const badge = document.getElementById("sneak-badge");
+if (sneaking) {
+badge.innerText = "スニーク中 (" + sensitivity.downThreshold + "%以上)";
+badge.classList.add("active");
+} else {
+badge.innerText = "通常 (" + sensitivity.downThreshold + "%未満)";
+badge.classList.remove("active");
+}
+}
+function isCircleInTriangle(cx, cy, cr, x1, y1, x2, y2, x3, y3) {
+function area(x1, y1, x2, y2, x3, y3) {
+return abs((x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2)) / 2.0);
+}
+let A = area(x1, y1, x2, y2, x3, y3);
+let A1 = area(cx, cy, x2, y2, x3, y3);
+let A2 = area(x1, y1, cx, cy, x3, y3);
+let A3 = area(x1, y1, x2, y2, cx, cy);
+let isCenterInside = (abs(A - (A1 + A2 + A3)) < 0.1);
+function pointLineDistance(px, py, x1, y1, x2, y2) {
+let num = abs((x2 - x1) * (y1 - py) - (x1 - px) * (y2 - y1));
+let den = sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+return num / den;
+}
+return isCenterInside &&
+pointLineDistance(cx, cy, x1, y1, x2, y2) >= cr &&
+pointLineDistance(cx, cy, x2, y2, x3, y3) >= cr &&
+pointLineDistance(cx, cy, x1, y1, x3, y3) >= cr;
+}
+function resetGame() {
+circleX = -200; circleY = 600;
+canvasX2 = 372; canvasY2 = -13;
+timeSet = false; timeSet3 = false;
+lineX = 1370; lineY = 50; lineX2 = 1370; lineY2 = 100;
+save = 348; save2 = 372; save3 = -13; saveX = -200; saveY = 500;
+time = 0; time2 = 0;
+}
+
+</script>
 </body>
 </html>

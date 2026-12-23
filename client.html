@@ -2,91 +2,86 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <title>クライアント画面（コントローラー）</title>
-  <script src="https://unpkg.com"></script>
+  <title>32人協力コントローラー</title>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
-    body { font-family: sans-serif; text-align: center; margin-top: 50px; background: #1e1e1e; color: #fff; }
-    #status { font-size: 1.3em; margin-bottom: 20px; color: #ffeb3b; }
-    .pad { display: grid; grid-template-columns: repeat(3, 80px); gap: 10px; justify-content: center; margin-top: 20px; }
-    button { height: 80px; font-size: 1.5em; border-radius: 10px; border: none; background: #444; color: white; touch-action: manipulation; }
-    button:active { background: #4caf50; }
+    body { font-family: sans-serif; background: #121212; color: #fff; text-align: center; padding: 20px; user-select: none; }
+    #status { font-size: 1.4em; font-weight: bold; margin: 15px 0; color: #ffeb3b; }
+    .guide { background: #222; padding: 15px; border-radius: 10px; max-width: 500px; margin: 0 auto 20px; text-align: left; line-height: 1.7; }
+    .keys { display: flex; justify-content: center; gap: 15px; margin-top: 25px; }
+    .key-box { padding: 20px 25px; background: #333; border-radius: 10px; font-weight: bold; font-size: 1.2em; min-width: 50px; }
+    .key-box.active { background: #4caf50; color: #000; transform: scale(1.05); }
   </style>
 </head>
 <body>
-  <h2>コントローラー（送信側）</h2>
+  <h2>32人協力アクション コントローラー</h2>
   <div id="status">ホストに接続中...</div>
-  <p>キーボードの「矢印キー」または下のボタンで操作</p>
 
-  <div class="pad">
-    <div></div><button id="btn-up">↑</button><div></div>
-    <button id="btn-left">←</button><button id="btn-down">↓</button><button id="btn-right">→</button>
+  <div class="guide">
+    <b>【協力操作ルール】</b><br>
+    ・<b>← / →</b>：押している人が多いほど<b>移動スピードUP！</b><br>
+    ・<b>↑ / Space</b>：押している人が多いほど<b>大ジャンプ！</b><br>
+    ・<b>↓（スニーク）</b>：全員の<b>半分以上</b>が押すとしゃがむ！<br>
+    ・<b>Esc</b>：全員の半分以上が押すと最初からやり直し
   </div>
 
-  <script>
-    const HOST_ID = 'school-webrtc-test-room-001';
-    const input = { up: false, down: false, left: false, right: false };
-    let conn = null;
+  <div class="keys">
+    <div id="k-left" class="key-box">←</div>
+    <div id="k-up" class="key-box">↑ / Space</div>
+    <div id="k-down" class="key-box">↓</div>
+    <div id="k-right" class="key-box">→</div>
+  </div>
 
-    const peer = new Peer();
+<script>
+const HOST_ID = "school-coop-action-32p";
+const keys = { left: false, right: false, up: false, down: false, esc: false };
+let conn = null;
 
-    peer.on('open', () => {
-      // serialization: 'json' にし、reliable: false でUDPライクな爆速通信にする
-      conn = peer.connect(HOST_ID, { reliable: false });
+const peer = new Peer();
 
-      conn.on('open', () => {
-        document.getElementById('status').innerText = '✅ ホストと接続完了！（爆速通信中）';
-        document.getElementById('status').style.color = '#4caf50';
-        startSending();
-      });
+peer.on("open", () => {
+  conn = peer.connect(HOST_ID, { reliable: false });
 
-      conn.on('close', () => {
-        document.getElementById('status').innerText = '❌ ホストから切断されました';
-        document.getElementById('status').style.color = '#ff5252';
-      });
-    });
+  conn.on("open", () => {
+    document.getElementById("status").innerText = "✅ ホストと接続完了！みんなで声を合わせて操作しよう！";
+    document.getElementById("status").style.color = "#4caf50";
+  });
 
-    peer.on('error', (err) => {
-      document.getElementById('status').innerText = `接続エラー: ${err.type}`;
-      document.getElementById('status').style.color = '#ff5252';
-    });
+  conn.on("close", () => {
+    document.getElementById("status").innerText = "❌ ホストから切断されました";
+    document.getElementById("status").style.color = "#ff5252";
+  });
+});
 
-    // 秒間30回（約33ミリ秒ごと）操作状態をホストへ直接送信
-    function startSending() {
-      setInterval(() => {
-        if (conn && conn.open) {
-          // 何かキーが押されている時だけ送信して通信量を節約
-          if (input.up || input.down || input.left || input.right) {
-            conn.send(input);
-          }
-        }
-      }, 33);
-    }
+function sendKeys() {
+  if (conn && conn.open) {
+    conn.send(keys);
+  }
+  document.getElementById("k-left").classList.toggle("active", keys.left);
+  document.getElementById("k-up").classList.toggle("active", keys.up);
+  document.getElementById("k-down").classList.toggle("active", keys.down);
+  document.getElementById("k-right").classList.toggle("active", keys.right);
+}
 
-    // キーボード入力の監視
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowUp') input.up = true;
-      if (e.key === 'ArrowDown') input.down = true;
-      if (e.key === 'ArrowLeft') input.left = true;
-      if (e.key === 'ArrowRight') input.right = true;
-    });
-    window.addEventListener('keyup', (e) => {
-      if (e.key === 'ArrowUp') input.up = false;
-      if (e.key === 'ArrowDown') input.down = false;
-      if (e.key === 'ArrowLeft') input.left = false;
-      if (e.key === 'ArrowRight') input.right = false;
-    });
+window.addEventListener("keydown", (e) => {
+  let changed = false;
+  if (e.key === "ArrowLeft" && !keys.left) { keys.left = true; changed = true; }
+  if (e.key === "ArrowRight" && !keys.right) { keys.right = true; changed = true; }
+  if ((e.key === "ArrowUp" || e.key === " ") && !keys.up) { keys.up = true; changed = true; }
+  if (e.key === "ArrowDown" && !keys.down) { keys.down = true; changed = true; }
+  if (e.key === "Escape" && !keys.esc) { keys.esc = true; changed = true; }
+  if (changed) sendKeys();
+});
 
-    // 画面ボタン（タッチ操作）の監視
-    const bindBtn = (id, dir) => {
-      const btn = document.getElementById(id);
-      btn.addEventListener('pointerdown', () => input[dir] = true);
-      btn.addEventListener('pointerup', () => input[dir] = false);
-      btn.addEventListener('pointerleave', () => input[dir] = false);
-    };
-    bindBtn('btn-up', 'up');
-    bindBtn('btn-down', 'down');
-    bindBtn('btn-left', 'left');
-    bindBtn('btn-right', 'right');
-  </script>
+window.addEventListener("keyup", (e) => {
+  let changed = false;
+  if (e.key === "ArrowLeft" && keys.left) { keys.left = false; changed = true; }
+  if (e.key === "ArrowRight" && keys.right) { keys.right = false; changed = true; }
+  if ((e.key === "ArrowUp" || e.key === " ") && keys.up) { keys.up = false; changed = true; }
+  if (e.key === "ArrowDown" && keys.down) { keys.down = false; changed = true; }
+  if (e.key === "Escape" && keys.esc) { keys.esc = false; changed = true; }
+  if (changed) sendKeys();
+});
+</script>
 </body>
 </html>
