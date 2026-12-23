@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>クライアント画面（コントローラー）</title>
+  <script src="https://unpkg.com"></script>
+  <style>
+    body { font-family: sans-serif; text-align: center; margin-top: 50px; background: #1e1e1e; color: #fff; }
+    #status { font-size: 1.3em; margin-bottom: 20px; color: #ffeb3b; }
+    .pad { display: grid; grid-template-columns: repeat(3, 80px); gap: 10px; justify-content: center; margin-top: 20px; }
+    button { height: 80px; font-size: 1.5em; border-radius: 10px; border: none; background: #444; color: white; touch-action: manipulation; }
+    button:active { background: #4caf50; }
+  </style>
+</head>
+<body>
+  <h2>コントローラー（送信側）</h2>
+  <div id="status">ホストに接続中...</div>
+  <p>キーボードの「矢印キー」または下のボタンで操作</p>
+
+  <div class="pad">
+    <div></div><button id="btn-up">↑</button><div></div>
+    <button id="btn-left">←</button><button id="btn-down">↓</button><button id="btn-right">→</button>
+  </div>
+
+  <script>
+    const HOST_ID = 'school-webrtc-test-room-001';
+    const input = { up: false, down: false, left: false, right: false };
+    let conn = null;
+
+    const peer = new Peer();
+
+    peer.on('open', () => {
+      // serialization: 'json' にし、reliable: false でUDPライクな爆速通信にする
+      conn = peer.connect(HOST_ID, { reliable: false });
+
+      conn.on('open', () => {
+        document.getElementById('status').innerText = '✅ ホストと接続完了！（爆速通信中）';
+        document.getElementById('status').style.color = '#4caf50';
+        startSending();
+      });
+
+      conn.on('close', () => {
+        document.getElementById('status').innerText = '❌ ホストから切断されました';
+        document.getElementById('status').style.color = '#ff5252';
+      });
+    });
+
+    peer.on('error', (err) => {
+      document.getElementById('status').innerText = `接続エラー: ${err.type}`;
+      document.getElementById('status').style.color = '#ff5252';
+    });
+
+    // 秒間30回（約33ミリ秒ごと）操作状態をホストへ直接送信
+    function startSending() {
+      setInterval(() => {
+        if (conn && conn.open) {
+          // 何かキーが押されている時だけ送信して通信量を節約
+          if (input.up || input.down || input.left || input.right) {
+            conn.send(input);
+          }
+        }
+      }, 33);
+    }
+
+    // キーボード入力の監視
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp') input.up = true;
+      if (e.key === 'ArrowDown') input.down = true;
+      if (e.key === 'ArrowLeft') input.left = true;
+      if (e.key === 'ArrowRight') input.right = true;
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.key === 'ArrowUp') input.up = false;
+      if (e.key === 'ArrowDown') input.down = false;
+      if (e.key === 'ArrowLeft') input.left = false;
+      if (e.key === 'ArrowRight') input.right = false;
+    });
+
+    // 画面ボタン（タッチ操作）の監視
+    const bindBtn = (id, dir) => {
+      const btn = document.getElementById(id);
+      btn.addEventListener('pointerdown', () => input[dir] = true);
+      btn.addEventListener('pointerup', () => input[dir] = false);
+      btn.addEventListener('pointerleave', () => input[dir] = false);
+    };
+    bindBtn('btn-up', 'up');
+    bindBtn('btn-down', 'down');
+    bindBtn('btn-left', 'left');
+    bindBtn('btn-right', 'right');
+  </script>
+</body>
+</html>
